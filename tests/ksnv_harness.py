@@ -2,9 +2,10 @@
 
 카메라·얼굴·음성 라이브러리(cv2, dlib, deepface, pyttsx3, speech_recognition)는 하드웨어가 필요하므로
 스텁으로 대체한다. 결과는 마지막 줄에 JSON으로 출력한다.
-사용: QT_QPA_PLATFORM=offscreen python ksnv_harness.py <startup|voice|kiosk|camera|ks>   (cwd = 앱 폴더 복사본)
+사용: QT_QPA_PLATFORM=offscreen python ksnv_harness.py <startup|voice|kiosk|camera|ks|contect>   (cwd = 앱 폴더 복사본)
 camera: ksnv.py 카메라 분석 스레드(가짜 카메라 0·1)를 홈 버튼 반복·창 닫기와 함께 관찰한다.
 ks: ks.py(프로토타입) 메뉴 버튼을 눌렀을 때 UI 이벤트 루프가 계속 도는지 관찰한다.
+contect: contect.py에서 홈 버튼을 한 번 눌렀을 때 판정 초기화(resetDigitalLiteracyStatus)가 몇 번 불리는지 센다.
 """
 import json
 import os
@@ -48,6 +49,14 @@ for name in ("cv2", "dlib", "pyttsx3", "deepface", "speech_recognition"):
     module.__getattr__ = lambda attr: _Any()
     sys.modules[name] = module
 sys.modules["deepface"].DeepFace = _Any()
+if mode == "contect":
+    # contect.py는 모듈 수준에서 tkinter(KioskApp(tk.Tk))와 PIL을 불러온다. 이 테스트에서는 tkinter 창을 쓰지 않는다.
+    for name in ("tkinter", "tkinter.ttk", "PIL", "PIL.Image", "PIL.ImageTk"):
+        module = types.ModuleType(name)
+        module.__getattr__ = lambda attr: _Any
+        sys.modules[name] = module
+    sys.modules["tkinter"].ttk = sys.modules["tkinter.ttk"]
+    sys.modules["PIL"].Image, sys.modules["PIL"].ImageTk = sys.modules["PIL.Image"], sys.modules["PIL.ImageTk"]
 
 camera = {"opened": [], "released": [], "imshow_off_main": 0, "imshow": 0}
 if mode in ("camera", "ks"):
@@ -86,7 +95,7 @@ if mode in ("camera", "ks"):
     sys.modules["dlib"].get_frontal_face_detector = lambda: (lambda image: [])  # 얼굴 없음
 
 heard = []
-if mode in ("voice", "startup", "camera"):
+if mode in ("voice", "startup", "camera", "contect"):
     sr = types.ModuleType("speech_recognition")
 
     class Recognizer:
@@ -94,7 +103,7 @@ if mode in ("voice", "startup", "camera"):
             heard.append("adjust")
 
         def listen(self, source):
-            if mode in ("startup", "camera"):
+            if mode in ("startup", "camera", "contect"):
                 raise SystemExit  # 시작 스모크 테스트에서는 음성 스레드를 바로 끝낸다
             time.sleep(1)  # 실제 마이크처럼 발화를 기다리는 동안 메인 스레드가 메뉴 데이터를 불러온다
             heard.append("listen")
@@ -129,12 +138,16 @@ tick_timer.start(100)
 real_exit = sys.exit
 sys.exit = lambda code=0: None
 try:
-    script = {"kiosk": "kiosk.py", "ks": "ks.py"}.get(mode, "ksnv.py")
+    script = {"kiosk": "kiosk.py", "ks": "ks.py", "contect": "contect.py"}.get(mode, "ksnv.py")
     ns = runpy.run_path(script, run_name="harness")
     if mode == "voice":
         calls = []
         original = ns["WindowClass"].processCommand
         ns["WindowClass"].processCommand = lambda self, cmd: (calls.append(cmd), original(self, cmd))
+    if mode == "contect":
+        resets = []
+        # 시그널은 연결할 때 바운드 메서드를 잡으므로 창을 만들기 전에 바꿔 둔다 (카메라·TTS 재시작은 하지 않음)
+        ns["WindowClass"].resetDigitalLiteracyStatus = lambda self: resets.append(1)
     window = ns["MainScreen" if mode == "ks" else "WindowClass"]()
     window.show()
 
@@ -155,6 +168,10 @@ try:
         QTimer.singleShot(300, window.dineInButton.click)
         QTimer.singleShot(900, window.takeAwayButton.click)  # 판별 중 다시 눌러도 카메라를 또 열지 않아야 한다
         QTimer.singleShot(2200, window.close)
+    if mode == "contect":
+        window.home_button.click()  # 직접 연결된 슬롯은 click() 안에서 바로 실행된다
+        result["resets_per_click"] = len(resets)
+        quit_timer.start(0)
     app.exec_()
     if mode in ("camera", "ks"):
         time.sleep(0.5)  # 창을 닫은 뒤 스레드가 장치를 놓을 시간

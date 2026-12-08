@@ -11,7 +11,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "ksitscma-sef"
 HARNESS = Path(__file__).with_name("ksnv_harness.py")
-COPY_ITEMS = ["ui", "data", "img", "menu", "background", "QT_design.ui", "ksnv.py", "kiosk.py", "ks.py", "shopping_cart.py"]
+COPY_ITEMS = ["ui", "data", "img", "menu", "background", "QT_design.ui", "ksnv.py", "kiosk.py", "ks.py", "shopping_cart.py",
+              "contect.py"]
 
 
 @pytest.fixture(scope="session")
@@ -82,3 +83,11 @@ def test_ks_detection_does_not_block_ui(app_copy):
     assert result["ui_ticks"] >= 20  # 100ms 타이머가 약 3초 동안 계속 실행됨
     assert result["opened"] == {"0": 1}  # 판별 중 다시 눌러도 카메라를 또 열지 않음
     assert result["open_after_close"] == []
+
+
+def test_contect_home_button_resets_detection_once(app_copy):
+    # 홈 버튼 한 번에 판정 초기화가 한 번만 실행된다 (시그널 이중 연결이면 UI가 0.5초씩 두 번 멈추고 스레드가 중복 시작됨)
+    result = run_harness(app_copy, "contect")
+    assert result["status"] == "ok", result
+    assert result["errors"] == []
+    assert result["resets_per_click"] == 1

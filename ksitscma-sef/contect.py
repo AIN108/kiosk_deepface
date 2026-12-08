@@ -826,7 +826,6 @@ class WindowClass(QMainWindow, main_page_class):
 
         self.home_button.clicked.connect(self.resetDigitalLiteracyStatus)
         self.payment_admit_btn.clicked.connect(self.resetDigitalLiteracyStatusAfterPayment)
-        self.home_button.clicked.connect(self.resetDigitalLiteracyStatus)
 
         # 오픈화면 #######################################################################################################
         self.stackedWidget.setCurrentIndex(0)  # 시작할때 화면은 오픈 페이지로 설정
