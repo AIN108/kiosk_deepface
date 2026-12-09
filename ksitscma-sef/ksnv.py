@@ -953,10 +953,6 @@ class WindowClass(QMainWindow, main_page_class):
         cv2.destroyAllWindows()
     continuous_eye_tracking(1)
 '''
-    def resetDigitalLiteracyStatus(self):
-            """디지털 문맹자 검사 상태 초기화"""
-            self.digital_literacy_detected = False
-            # 필요한 경우 추가적인 상태 초기화 로직 구현
 
     def startDigitalLiteracyAnalysis(self):
         """디지털 문맹자 검사 시작, 이미 시작된 경우 중복 시작 방지"""

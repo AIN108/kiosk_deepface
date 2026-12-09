@@ -945,10 +945,6 @@ class WindowClass(QMainWindow, main_page_class):
     ## 함수 시작 #######################################################################################################
     '''결제창 관련 함수'''
     ####
-    def resetDigitalLiteracyStatusAfterPayment(self):
-        """결제 후 디지털 문맹자 검사 상태 초기화 및 재시작"""
-        self.initDigitalLiteracyAnalysis()
-
     def setupVoiceRecognition(self):
         self.recognizer = sr.Recognizer()
         self.microphone = sr.Microphone()
@@ -1183,10 +1179,6 @@ class WindowClass(QMainWindow, main_page_class):
 
         self.kiosk_app = KioskApp()
         self.kiosk_app.mainloop()
-    def resetDigitalLiteracyStatus(self):
-        """디지털 문맹자 검사 상태 초기화"""
-        self.digital_literacy_detected = False
-        # 필요한 경우 추가적인 상태 초기화 로직 구현
 
     def startDigitalLiteracyAnalysis(self):
         """디지털 문맹자 검사 시작, 이미 시작된 경우 중복 시작 방지"""
