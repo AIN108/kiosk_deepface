@@ -2,10 +2,11 @@
 
 카메라·얼굴·음성 라이브러리(cv2, dlib, deepface, pyttsx3, speech_recognition)는 하드웨어가 필요하므로
 스텁으로 대체한다. 결과는 마지막 줄에 JSON으로 출력한다.
-사용: QT_QPA_PLATFORM=offscreen python ksnv_harness.py <startup|voice|kiosk|camera|ks|contect>   (cwd = 앱 폴더 복사본)
+사용: QT_QPA_PLATFORM=offscreen python ksnv_harness.py <startup|voice|kiosk|camera|ks|contect|contect_camera>   (cwd = 앱 폴더 복사본)
 camera: ksnv.py 카메라 분석 스레드(가짜 카메라 0·1)를 홈 버튼 반복·창 닫기와 함께 관찰한다.
 ks: ks.py(프로토타입) 메뉴 버튼을 눌렀을 때 UI 이벤트 루프가 계속 도는지 관찰한다.
 contect: contect.py에서 홈 버튼을 한 번 눌렀을 때 판정 초기화(resetDigitalLiteracyStatus)가 몇 번 불리는지 센다.
+contect_camera: contect.py 카메라 분석 스레드(가짜 카메라 0·1)를 홈 버튼 반복·창 닫기와 함께 관찰한다.
 """
 import json
 import os
@@ -49,7 +50,7 @@ for name in ("cv2", "dlib", "pyttsx3", "deepface", "speech_recognition"):
     module.__getattr__ = lambda attr: _Any()
     sys.modules[name] = module
 sys.modules["deepface"].DeepFace = _Any()
-if mode == "contect":
+if mode in ("contect", "contect_camera"):
     # contect.py는 모듈 수준에서 tkinter(KioskApp(tk.Tk))와 PIL을 불러온다. 이 테스트에서는 tkinter 창을 쓰지 않는다.
     for name in ("tkinter", "tkinter.ttk", "PIL", "PIL.Image", "PIL.ImageTk"):
         module = types.ModuleType(name)
@@ -59,7 +60,7 @@ if mode == "contect":
     sys.modules["PIL"].Image, sys.modules["PIL"].ImageTk = sys.modules["PIL.Image"], sys.modules["PIL.ImageTk"]
 
 camera = {"opened": [], "released": [], "imshow_off_main": 0, "imshow": 0}
-if mode in ("camera", "ks"):
+if mode in ("camera", "ks", "contect_camera"):
     class FakeCapture:
         """항상 열리고 30fps로 프레임을 주는 가짜 카메라"""
 
@@ -95,7 +96,7 @@ if mode in ("camera", "ks"):
     sys.modules["dlib"].get_frontal_face_detector = lambda: (lambda image: [])  # 얼굴 없음
 
 heard = []
-if mode in ("voice", "startup", "camera", "contect"):
+if mode in ("voice", "startup", "camera", "contect", "contect_camera"):
     sr = types.ModuleType("speech_recognition")
 
     class Recognizer:
@@ -103,7 +104,7 @@ if mode in ("voice", "startup", "camera", "contect"):
             heard.append("adjust")
 
         def listen(self, source):
-            if mode in ("startup", "camera", "contect"):
+            if mode in ("startup", "camera", "contect", "contect_camera"):
                 raise SystemExit  # 시작 스모크 테스트에서는 음성 스레드를 바로 끝낸다
             time.sleep(1)  # 실제 마이크처럼 발화를 기다리는 동안 메인 스레드가 메뉴 데이터를 불러온다
             heard.append("listen")
@@ -138,7 +139,8 @@ tick_timer.start(100)
 real_exit = sys.exit
 sys.exit = lambda code=0: None
 try:
-    script = {"kiosk": "kiosk.py", "ks": "ks.py", "contect": "contect.py"}.get(mode, "ksnv.py")
+    script = {"kiosk": "kiosk.py", "ks": "ks.py", "contect": "contect.py",
+              "contect_camera": "contect.py"}.get(mode, "ksnv.py")
     ns = runpy.run_path(script, run_name="harness")
     if mode == "voice":
         calls = []
@@ -156,7 +158,7 @@ try:
         return sorted(i for i in set(camera["opened"])
                       for _ in range(camera["opened"].count(i) - camera["released"].count(i)))
 
-    if mode in ("camera", "ks"):
+    if mode in ("camera", "ks", "contect_camera"):
         quit_timer.start(3000)  # 창 생성에 걸린 시간과 무관하게 아래 일정이 모두 끝난 뒤 종료
     if mode == "camera":
         for delay in (500, 800, 1100):  # 홈 버튼을 세 번 누른다 (판정 초기화)
@@ -168,12 +170,26 @@ try:
         QTimer.singleShot(300, window.dineInButton.click)
         QTimer.singleShot(900, window.takeAwayButton.click)  # 판별 중 다시 눌러도 카메라를 또 열지 않아야 한다
         QTimer.singleShot(2200, window.close)
+    if mode == "contect_camera":
+        click_seconds = []
+
+        def timed_home_click():
+            started = time.monotonic()
+            window.home_button.click()  # 연결된 슬롯은 click() 안에서 바로 실행된다 (UI 스레드)
+            click_seconds.append(time.monotonic() - started)
+
+        for delay in (500, 800, 1100):  # 홈 버튼을 세 번 누른다 (판정 초기화)
+            QTimer.singleShot(delay, timed_home_click)
+        QTimer.singleShot(2000, lambda: result.update(
+            open_before_close=sorted(open_cameras()), resets=getattr(window, "_detection_generation", None),
+            max_click_seconds=round(max(click_seconds), 3) if click_seconds else None))
+        QTimer.singleShot(2200, window.close)
     if mode == "contect":
         window.home_button.click()  # 직접 연결된 슬롯은 click() 안에서 바로 실행된다
         result["resets_per_click"] = len(resets)
         quit_timer.start(0)
     app.exec_()
-    if mode in ("camera", "ks"):
+    if mode in ("camera", "ks", "contect_camera"):
         time.sleep(0.5)  # 창을 닫은 뒤 스레드가 장치를 놓을 시간
         result["opened"] = {str(i): camera["opened"].count(i) for i in sorted(set(camera["opened"]))}
         result["open_after_close"] = sorted(open_cameras())
