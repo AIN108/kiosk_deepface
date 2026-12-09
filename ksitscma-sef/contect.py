@@ -821,6 +821,7 @@ class WindowClass(QMainWindow, main_page_class):
         self.digital_literacy_detected = False  # 디지털 문맹자 판단 여부 초기화
         self.tts_engine = pyttsx3.init()
         # 얼굴 분석 및 눈 추적 스레드 시작
+        self._initAnalysisState()
         self.startDigitalLiteracyAnalysis()
         self.setupVoiceRecognition()
 
@@ -1001,25 +1002,38 @@ class WindowClass(QMainWindow, main_page_class):
         self.drink_num += 1
 
     def initDigitalLiteracyAnalysis(self):
-        """디지털 문맹자 분석을 초기화하고 재시작하는 함수"""
-        print("디지털 문맹자 분석 초기화 및 재시작")
-        # 기존 스레드가 있다면 중지 신호 보내기
-        self.digital_literacy_analysis_active = False
-        # 잠시 대기하여 스레드가 종료될 시간 부여
-        time.sleep(0.5)
-        # 상태 초기화
-        self.digital_literacy_detected = False
-        # 분석 활성화 및 새 스레드 시작
-        self.digital_literacy_analysis_active = True
-        threading.Thread(target=self.continuous_face_analysis, args=(0,), daemon=True).start()
-        threading.Thread(target=self.continuous_eye_tracking, args=(1,), daemon=True).start()
+        """디지털 문맹자 판정을 초기화한다 (ksnv.py와 같은 방식).
+
+        UI 스레드에서 기다리지(time.sleep) 않고, 카메라 스레드도 새로 띄우지 않는다(이미 실행 중이면 그대로 사용).
+        판정 결과와 눈 추적 기준 위치만 초기화하고, 스레드가 종료된 경우에만 다시 시작한다.
+        """
+        print("디지털 문맹자 분석 초기화")
+        with self._detection_lock:
+            self.digital_literacy_detected = False
+            self._detection_generation += 1  # 눈 추적 스레드가 다음 프레임에서 기준점을 다시 잡음
+        self.startDigitalLiteracyAnalysis()
         # TTS 엔진 재초기화
         self.tts_engine = pyttsx3.init()
-        print("디지털 문맹자 분석 재시작 완료")
 
     def stopDigitalLiteracyAnalysis(self):
-        # 디지털 문맹자 조회 중단
+        # 디지털 문맹자 조회 중단: 카메라 스레드에 종료 신호를 보냄
         self.digital_literacy_analysis_active = False
+        self._analysis_stop.set()
+
+    def _initAnalysisState(self):
+        """카메라 분석 스레드 관리용 상태"""
+        self.digital_literacy_analysis_active = False
+        self._analysis_stop = threading.Event()
+        self._analysis_threads = {}  # 카메라 번호 -> 분석 스레드
+        self._detection_generation = 0  # 판정 초기화 횟수
+        self._detection_lock = threading.Lock()
+
+    def closeEvent(self, event):
+        """창 종료 시 카메라 스레드를 멈추고 장치를 해제한다."""
+        self.stopDigitalLiteracyAnalysis()
+        for thread in self._analysis_threads.values():
+            thread.join(timeout=3)
+        super().closeEvent(event)
 
     def configureEvents(self):
         # 오프닝 페이지로 돌아가는 이벤트 설정
@@ -1037,7 +1051,7 @@ class WindowClass(QMainWindow, main_page_class):
         cap = cv2.VideoCapture(camera_id)
         print(f"카메라 {camera_id}로 얼굴 분석 시작")
 
-        while True:  # 원래 코드처럼 무한 루프로 변경
+        while not self._analysis_stop.is_set():
             ret, frame = cap.read()
             if not ret:
                 print(f"카메라 {camera_id}에서 프레임 읽기 실패, 재시도 중...")
@@ -1108,8 +1122,9 @@ class WindowClass(QMainWindow, main_page_class):
 
         left_eye_points = []  # 왼쪽 눈 위치 저장 리스트
         right_eye_points = []  # 오른쪽 눈 위치 저장 리스트
+        baseline_generation = self._detection_generation
 
-        while True:  # 원래 코드처럼 무한 루프로 변경
+        while not self._analysis_stop.is_set():
             ret, frame = cap.read()
             if not ret:
                 print(f"카메라 {camera_id}에서 프레임 읽기 실패, 재시도 중...")
@@ -1117,6 +1132,16 @@ class WindowClass(QMainWindow, main_page_class):
                 time.sleep(1)  # 잠시 대기
                 cap = cv2.VideoCapture(camera_id)  # 카메라 다시 열기
                 continue
+
+            # 홈/결제 완료로 판정이 초기화되면 기준 위치와 최대 이동량도 새로 잡는다
+            # (이전에는 초기화할 때마다 스레드를 새로 띄워 처음부터 다시 잡았다).
+            if baseline_generation != self._detection_generation:
+                baseline_generation = self._detection_generation
+                initial_positions = None
+                max_horizontal_movement = 0
+                max_vertical_movement = 0
+                left_eye_points.clear()
+                right_eye_points.clear()
 
             gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
             faces = detector(gray)
@@ -1183,8 +1208,16 @@ class WindowClass(QMainWindow, main_page_class):
     def startDigitalLiteracyAnalysis(self):
         """디지털 문맹자 검사 시작, 이미 시작된 경우 중복 시작 방지"""
         self.digital_literacy_analysis_active = True
-        threading.Thread(target=self.continuous_face_analysis, args=(0,), daemon=True).start()
-        threading.Thread(target=self.continuous_eye_tracking, args=(1,), daemon=True).start()
+        if not any(thread.is_alive() for thread in self._analysis_threads.values()):
+            self._analysis_stop.clear()
+        # 카메라마다 살아 있는 스레드가 없을 때만 띄운다 (같은 카메라 중복 오픈 방지).
+        # 눈 추적 스레드는 검출 후 스스로 끝나므로 그 경우에만 다시 시작된다.
+        for camera_id, target in ((0, self.continuous_face_analysis), (1, self.continuous_eye_tracking)):
+            thread = self._analysis_threads.get(camera_id)
+            if thread is None or not thread.is_alive():
+                thread = threading.Thread(target=target, args=(camera_id,), daemon=True)
+                self._analysis_threads[camera_id] = thread
+                thread.start()
 
     def activateDigitalLiteracyDetection(self):
         """디지털 문맹자 판별 기능을 활성화하고 45초 동안 유지"""

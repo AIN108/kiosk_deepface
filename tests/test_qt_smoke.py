@@ -91,3 +91,16 @@ def test_contect_home_button_resets_detection_once(app_copy):
     assert result["status"] == "ok", result
     assert result["errors"] == []
     assert result["resets_per_click"] == 1
+
+
+def test_contect_camera_threads_start_once_without_blocking_ui(app_copy):
+    # 홈 버튼을 세 번 눌러도 카메라 0·1을 한 번씩만 열고(분석 스레드 하나씩), 버튼 처리 중 UI 스레드를 재우지 않으며,
+    # 창을 닫으면 둘 다 해제한다 (ksnv.py와 같은 방식)
+    result = run_harness(app_copy, "contect_camera")
+    assert result["status"] == "ok", result
+    assert result["errors"] == []
+    assert result["open_before_close"] == [0, 1]
+    assert result["opened"] == {"0": 1, "1": 1}
+    assert result["resets"] == 3  # 홈 버튼 한 번에 판정 초기화 한 번
+    assert result["max_click_seconds"] < 0.2  # 수정 전에는 time.sleep(0.5)로 클릭마다 0.5초 이상 멈춤
+    assert result["open_after_close"] == []
