@@ -12,3 +12,6 @@ screenshot_*.png
 Thumbs.db
 # 로컬에서 DB를 확인할 때 쓰던 Windows용 sqlite3 실행 파일 (저장소에서 추적하지 않음)
 ksitscma-sef/data/sqlite3.exe
+# 앱이 실행 중에 바꾸는 SQLite DB. ksitscma-sef/data/build_data_db.py로 seed CSV에서 만든다.
+ksitscma-sef/data/data.db
+ksitscma-sef/data/data.db.tmp

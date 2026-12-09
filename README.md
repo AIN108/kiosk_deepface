@@ -85,13 +85,15 @@ dlib 바이너리의 출처/재배포와 dlib 모델의 이용 조건은 [`THIRD
 
 ## 데이터와 UI
 
-`data/`에는 메뉴·가격·품절·결제 관련 CSV 및 SQLite 데이터가 있고, `ui/`에는 Qt Designer UI 파일이 있습니다.
+`data/`에는 메뉴·가격·품절·결제 관련 CSV와 SQLite DB를 만드는 seed 데이터가 있고, `ui/`에는 Qt Designer UI 파일이 있습니다.
 
-앱이 읽는 `data/data.db`의 테이블 4개(`drinks_price`, `drinks_menu`, `drinks_img_path`, `order_table`)는 `data/seed/*.csv`로 다시 만들 수 있습니다. `seed/*.csv`는 저장소의 `data.db`에서 내보낸 파일이며, 앱이 직접 읽는 `data/drinks_*.csv`와는 내용이 다릅니다. `order_table`은 빈 테이블로 만들어집니다.
+**처음 실행하기 전에 `data/data.db`를 만들어야 합니다.** 앱이 실행 중에 주문 내역을 써서 바뀌는 파일이라 저장소에는 포함하지 않습니다(`.gitignore`). DB가 없으면 `ksnv.py`·`contect.py` 등이 시작할 때 `no such table` 오류로 멈춥니다.
+
+앱이 읽는 테이블 4개(`drinks_price`, `drinks_menu`, `drinks_img_path`, `order_table`)를 `data/seed/*.csv`로 만듭니다. `seed/*.csv`는 추적을 해제하기 전 저장소의 `data.db`에서 내보낸 파일이며, 앱이 직접 읽는 `data/drinks_*.csv`와는 내용이 다릅니다. `order_table`은 빈 테이블로 만들어집니다. 테스트(`pytest`)는 DB가 없으면 시작할 때 같은 방법으로 자동으로 만듭니다.
 
 ```bash
 cd ksitscma-sef/data
-python build_data_db.py            # data.db가 없을 때 생성
+python build_data_db.py            # data.db가 없을 때 생성 (처음 한 번)
 python build_data_db.py --force    # 기존 data.db를 덮어쓰기 (주문 내역 등 실행 중 바뀐 내용은 사라집니다)
 python build_data_db.py --output /tmp/check.db   # 다른 경로에 생성
 ```
