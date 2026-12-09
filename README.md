@@ -87,6 +87,17 @@ dlib 바이너리의 출처/재배포와 dlib 모델의 이용 조건은 [`THIRD
 
 `data/`에는 메뉴·가격·품절·결제 관련 CSV 및 SQLite 데이터가 있고, `ui/`에는 Qt Designer UI 파일이 있습니다.
 
+앱이 읽는 `data/data.db`의 테이블 4개(`drinks_price`, `drinks_menu`, `drinks_img_path`, `order_table`)는 `data/seed/*.csv`로 다시 만들 수 있습니다. `seed/*.csv`는 저장소의 `data.db`에서 내보낸 파일이며, 앱이 직접 읽는 `data/drinks_*.csv`와는 내용이 다릅니다. `order_table`은 빈 테이블로 만들어집니다.
+
+```bash
+cd ksitscma-sef/data
+python build_data_db.py            # data.db가 없을 때 생성
+python build_data_db.py --force    # 기존 data.db를 덮어쓰기 (주문 내역 등 실행 중 바뀐 내용은 사라집니다)
+python build_data_db.py --output /tmp/check.db   # 다른 경로에 생성
+```
+
+`data/conver_csv_to_sql_pandas.py`, `data/convert_csv_to_sql_test.py`는 초기 실험용 변환 스크립트로, 위 테이블을 모두 만들지 않습니다.
+
 `img/`, `menu/`, `background/`에는 키오스크 화면에서 사용한 메뉴·광고·결제·브랜드 관련 이미지가 포함되어 있습니다.
 
 이러한 자산은 모두 AIN108이 원저작권을 가진다고 볼 수 없으므로 소스 코드와 동일한 라이선스로 취급하지 않습니다.
